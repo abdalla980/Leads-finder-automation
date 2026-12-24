@@ -1,0 +1,99 @@
+name: lead-monitor
+# Each run checks Kleinanzeigen every ~15 minutes for about 5h40m, then starts
+# its own successor, so the monitor runs around the clock. The cron is only a
+# backup that restarts the chain if it breaks. To stop it: disable the workflow
+# AND cancel the running run.
+# While the repo is private, each run does a single check and starts no
+# successor, because private repos have limited free minutes.
+# The list of seen ads is carried between runs in the Actions cache.
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write   # start the next run, keep the schedule on, delete old caches
+
+concurrency:
+  group: lead-monitor   # never two runs at once -> no duplicate alerts
+
+env:
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -q -r requirements.txt
+
+      - name: Restore seen ads
+        uses: actions/cache/restore@v6
+        with:
+          path: seen_ads.db
+          key: seen-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: seen-
+
+      - name: Is the repo public?
+        id: repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "private=$(gh api "repos/$GH_REPO" --jq .private)" >> "$GITHUB_OUTPUT"
+
+      # The first check must succeed. Later on, single failures are tolerated,
+      # but four in a row stop the run so that GitHub reports it.
+      - name: Search Kleinanzeigen
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PRIVATE: ${{ steps.repo.outputs.private }}
+        run: |
+          python monitor.py
+          if [ "$PRIVATE" != "false" ]; then exit 0; fi
+          end=$((SECONDS + 320 * 60))
+          failures=0
+          while [ "$SECONDS" -lt "$end" ]; do
+            sleep $((840 + RANDOM % 120))
+            if python monitor.py; then
+              failures=0
+            else
+              failures=$((failures + 1))
+              if [ "$failures" -ge 4 ]; then exit 1; fi
+            fi
+          done
+
+      - name: Save seen ads
+        if: always() && hashFiles('seen_ads.db') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: seen_ads.db
+          key: seen-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Delete old caches (keep newest 5)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list --key seen- --sort created_at --order desc \
+            --limit 100 --json id -q '.[5:][].id' | xargs -r -n1 gh cache delete || true
+
+      # GitHub pauses schedules after 60 days without repo activity.
+      - name: Keep schedule alive
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow enable lead-monitor || true
+
+      # Only after a good run: a broken setup must not restart itself in a loop.
+      - name: Start next run
+        if: success() && steps.repo.outputs.private == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref_name }}
+        run: gh workflow run lead-monitor --ref "$REF"

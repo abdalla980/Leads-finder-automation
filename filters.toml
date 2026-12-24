@@ -1,0 +1,58 @@
+# What to search on Kleinanzeigen (wanted ads only, all of Germany).
+searches = [
+  "seo", "suchmaschinenoptimierung", "google ads", "website", "webseite",
+  "homepage", "internetseite", "webdesigner", "webdesign", "wordpress",
+]
+
+# Ignore ads older than this.
+max_age_days = 30
+
+# Kleinanzeigen category numbers to ignore. 107 = side jobs.
+skip_categories = [107]
+
+# The patterns below are regular expressions. Write them in lower case,
+# with umlauts as ae, oe, ue, ss.
+
+# At least one of these must appear in the title or text.
+topics = [
+  '\bseo\b',
+  'suchmaschinen',
+  'google ads',
+  'online-?marketing',
+  'web ?site',
+  'web ?seite',
+  'homepage',
+  'internet(seite|auftritt)',
+  'landing ?page',
+  'web-?(design|entwickl|agentur|master)',
+  'wordpress',
+]
+
+# None of these may appear.
+exclude = [
+  # People looking for work
+  '(mini|neben|wochenend)job',
+  '(teil|voll)zeit',
+  'festanstellung',
+  'stellengesuch',
+  'herausforderung',
+  'neue auftraege',
+  '\bjob gesucht',
+  '\bsuch(e|t)\b.{0,30}\b(stelle|anstellung|arbeit|taetigkeit|(\w+-)?job)\b',
+  # Employers and people looking for business partners
+  '\(m/w/d\)',
+  'werkstudent',
+  'praktik(um|ant)',
+  'geschaeftspartner',
+  'co-?founder',
+  # People offering services
+  '\bab \d[\d.,-]* ?(€|euro)',
+  'wir erstellen',
+  '^erstellung von',
+  'mein schwerpunkt',
+  'brauchen sie',
+  '\bbieten?\b.{0,20}(web|homepage|\bseo\b)',
+  # Businesses for sale
+  'zu verkaufen',
+  'zum verkauf',
+]
